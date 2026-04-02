@@ -1,0 +1,17 @@
+name = "prob-survey-worker"
+main = "worker/index.py"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["python_workers"]
+
+# Public vars only. Secrets (TURNSTILE_SECRET, IP_SALT) go via:
+#   pywrangler secret put TURNSTILE_SECRET
+#   pywrangler secret put IP_SALT
+[vars]
+TURNSTILE_SITE_KEY = ""
+
+# D1 database binding.
+# After running `wrangler d1 create prob-survey`, replace database_id below.
+[[d1_databases]]
+binding = "DB"
+database_name = "prob-survey"
+database_id = "placeholder-replace-after-wrangler-d1-create"

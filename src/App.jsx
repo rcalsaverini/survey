@@ -1,0 +1,699 @@
+import { useState, useEffect, useRef } from "react";
+
+// ---------------------------------------------------------------------------
+// Demographic options -- values must match the API's closed lists exactly
+// ---------------------------------------------------------------------------
+
+const AGES = ["< 18", "18-24", "25-34", "35-44", "45-54", "55-64", "65+"];
+const GENDERS = ["Masculino", "Feminino", "Não-binário", "Prefiro não dizer"];
+const ESTADOS = [
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA",
+  "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN",
+  "RO", "RR", "RS", "SC", "SE", "SP", "TO", "Fora do Brasil",
+];
+const EDUCATION = [
+  "Ensino Fundamental", "Ensino Médio", "Superior incompleto",
+  "Superior completo", "Pós-graduação",
+];
+const FIELDS = [
+  "Exatas / Engenharia", "Saúde", "Humanas", "Biológicas",
+  "Negócios / Economia", "Artes / Comunicação", "Outra",
+];
+const STATS = ["Nunca estudei", "Vi na escola/faculdade", "Uso no trabalho"];
+
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+
+// ---------------------------------------------------------------------------
+// Utilities
+// ---------------------------------------------------------------------------
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// ---------------------------------------------------------------------------
+// Design tokens
+// ---------------------------------------------------------------------------
+
+const C = {
+  bg: "#f6f3ee",
+  card: "#fff",
+  ink: "#1c1917",
+  mut: "#78716c",
+  acc: "#c2410c",
+  bdr: "#e7e5e4",
+  trk: "#d6d3d1",
+  box: "rgba(194,65,12,.22)",
+  boxS: "#c2410c",
+  whisk: "#a8a29e",
+  med: "#1c1917",
+};
+
+// ---------------------------------------------------------------------------
+// Slider
+// Two states: undefined (not yet touched) and active (has a value).
+// Uncontrolled when active so the browser manages drag without React lag.
+// ---------------------------------------------------------------------------
+
+function Slider({ value, onChange }) {
+  if (value == null) {
+    return (
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <button
+          type="button"
+          onClick={() => onChange(50)}
+          style={{
+            flex: 1, height: 44, borderRadius: 6, cursor: "pointer",
+            border: `1px dashed ${C.trk}`, background: "transparent",
+            fontSize: 13, color: C.mut,
+          }}
+        >
+          toque para definir
+        </button>
+        <span style={{ minWidth: 40, textAlign: "right", fontWeight: 700, fontSize: 15, color: C.mut }}>
+          -
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <input
+        type="range" min="0" max="100" step="1"
+        defaultValue={value}
+        onInput={e => onChange(Number(e.target.value))}
+        style={{ flex: 1, height: 44, accentColor: C.acc, cursor: "pointer" }}
+      />
+      <span style={{
+        minWidth: 40, textAlign: "right", fontWeight: 700, fontSize: 15,
+        color: C.acc, fontVariantNumeric: "tabular-nums",
+      }}>
+        {value}%
+      </span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// BarChart
+// Pure CSS box-and-whisker. Takes pre-computed stats from GET /api/results/.
+// Whiskers are displayed as Q10-Q90 (the closest the API provides to Tukey
+// whiskers without returning raw data).
+// The optional myAnswers prop (Record<expression_id, value>) overlays the
+// user's submitted values as downward triangle markers.
+// ---------------------------------------------------------------------------
+
+function BarChart({ stats, myAnswers }) {
+  if (!stats || stats.length === 0) return null;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      {/* Axis labels */}
+      <div style={{ position: "relative", height: 16, marginBottom: 2 }}>
+        {[0, 25, 50, 75, 100].map(v => (
+          <span key={v} style={{
+            position: "absolute", left: `${v}%`, transform: "translateX(-50%)",
+            fontSize: 10, color: C.mut, fontVariantNumeric: "tabular-nums",
+          }}>
+            {v}%
+          </span>
+        ))}
+      </div>
+
+      {stats.map(item => {
+        const q = item.quantiles;
+        const my = myAnswers?.[item.expression_id];
+
+        return (
+          <div key={item.expression_id}>
+            <div style={{
+              display: "flex", justifyContent: "space-between",
+              alignItems: "baseline", marginBottom: 2, gap: 6,
+            }}>
+              <span style={{ fontSize: 13, fontWeight: 500, color: C.ink, lineHeight: 1.2 }}>
+                {item.expression}
+              </span>
+              <span style={{ fontSize: 10, color: C.mut, flexShrink: 0 }}>n={item.n}</span>
+            </div>
+
+            <div style={{
+              position: "relative", height: 26, background: C.bg,
+              borderRadius: 4, border: `1px solid ${C.bdr}`,
+            }}>
+              {/* Grid lines at 25%, 50%, 75% */}
+              {[25, 50, 75].map(v => (
+                <div key={v} style={{
+                  position: "absolute", left: `${v}%`, top: 0, bottom: 0,
+                  width: 1, background: C.bdr,
+                }} />
+              ))}
+
+              {/* Whisker line Q10-Q90 */}
+              <div style={{
+                position: "absolute", top: "50%", transform: "translateY(-50%)",
+                left: `${q.q10}%`, width: `${Math.max(0, q.q90 - q.q10)}%`,
+                height: 2, background: C.whisk, borderRadius: 1,
+              }} />
+              {/* Whisker caps */}
+              <div style={{ position: "absolute", top: "20%", height: "60%", left: `${q.q10}%`, width: 1.5, background: C.whisk }} />
+              <div style={{ position: "absolute", top: "20%", height: "60%", left: `${q.q90}%`, width: 1.5, background: C.whisk, transform: "translateX(-1px)" }} />
+
+              {/* Box Q1-Q3 */}
+              <div style={{
+                position: "absolute", top: 3, bottom: 3,
+                left: `${q.q25}%`, width: `${Math.max(0.5, q.q75 - q.q25)}%`,
+                background: C.box, border: `1.5px solid ${C.boxS}`, borderRadius: 3,
+              }} />
+
+              {/* Median Q50 */}
+              <div style={{
+                position: "absolute", top: 2, bottom: 2, left: `${q.q50}%`,
+                width: 2.5, background: C.med, borderRadius: 2, transform: "translateX(-1px)",
+              }} />
+
+              {/* User's answer: downward triangle */}
+              {my != null && (
+                <div style={{
+                  position: "absolute", top: -6, left: `${my}%`,
+                  transform: "translateX(-50%)",
+                  width: 0, height: 0,
+                  borderLeft: "5px solid transparent",
+                  borderRight: "5px solid transparent",
+                  borderTop: `7px solid ${C.acc}`,
+                }} />
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// App
+// ---------------------------------------------------------------------------
+
+const EMPTY_DEMOGRAPHICS = {
+  age: "", gender: "", state: "", native_speaker: "",
+  education: "", field: "", stats_familiarity: "",
+};
+
+export default function App() {
+  const [screen, setScreen] = useState("survey");
+
+  // Expressions from GET /api/expressions/, shuffled once on mount
+  const [shuffled, setShuffled] = useState([]);
+  const [expressions, setExpressions] = useState([]);
+  const [loadingExprs, setLoadingExprs] = useState(true);
+
+  // Survey state
+  const [answers, setAnswers] = useState({});  // Record<expression_id (int), value (int)>
+  const [demographics, setDemographics] = useState(EMPTY_DEMOGRAPHICS);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+
+  // Results from GET /api/results/
+  const [results, setResults] = useState(null);
+  const [loadingResults, setLoadingResults] = useState(false);
+
+  // Post-submit state
+  const [myAnswers, setMyAnswers] = useState(null);   // answers at submit time
+  const [showMyAnswers, setShowMyAnswers] = useState(true);
+  const [totalCount, setTotalCount] = useState(null);
+  const [alreadyAnswered, setAlreadyAnswered] = useState(false);
+
+  // Turnstile
+  const turnstileContainerRef = useRef(null);
+  const turnstileToken = useRef(null);
+
+  // -------------------------------------------------------------------------
+  // On mount: fetch expressions + response count, check localStorage
+  // -------------------------------------------------------------------------
+
+  useEffect(() => {
+    fetch("/api/expressions/")
+      .then(r => r.json())
+      .then(data => {
+        setExpressions(data.expressions);
+        setShuffled(shuffle(data.expressions));
+        setLoadingExprs(false);
+      })
+      .catch(() => setLoadingExprs(false));
+
+    fetch("/api/results/")
+      .then(r => r.json())
+      .then(data => setTotalCount(data.count))
+      .catch(() => {});
+
+    if (localStorage.getItem("respondent_id")) {
+      setAlreadyAnswered(true);
+    }
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Turnstile: load script and render invisible widget
+  // -------------------------------------------------------------------------
+
+  useEffect(() => {
+    if (!TURNSTILE_SITE_KEY || !turnstileContainerRef.current) return;
+
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+
+    script.onload = () => {
+      window.turnstile?.render(turnstileContainerRef.current, {
+        sitekey: TURNSTILE_SITE_KEY,
+        appearance: "interaction-only",
+        callback: token => { turnstileToken.current = token; },
+      });
+    };
+
+    return () => {
+      try { document.head.removeChild(script); } catch { /* already removed */ }
+    };
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Derived values
+  // -------------------------------------------------------------------------
+
+  const answeredCount = Object.keys(answers).length;
+  const allAnswered = expressions.length > 0 && answeredCount === expressions.length;
+
+  // -------------------------------------------------------------------------
+  // Actions
+  // -------------------------------------------------------------------------
+
+  const loadResults = async () => {
+    setLoadingResults(true);
+    try {
+      const r = await fetch("/api/results/");
+      const data = await r.json();
+      setResults(data);
+      setTotalCount(data.count);
+    } catch {
+      // Results unavailable; leave state as-is
+    } finally {
+      setLoadingResults(false);
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!allAnswered || submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+
+    const respondentId = localStorage.getItem("respondent_id");
+
+    const payload = {
+      respondent_id: respondentId || null,
+      turnstile_token: turnstileToken.current || "",
+      demographics: Object.fromEntries(
+        Object.entries(demographics).map(([k, v]) => [k, v || null])
+      ),
+      survey: expressions.map(e => ({
+        expression_id: e.expression_id,
+        probability_estimate: answers[e.expression_id],
+      })),
+    };
+
+    try {
+      const r = await fetch("/api/survey/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await r.json();
+
+      if (!r.ok) {
+        setSubmitError(data.detail || data.error || "Erro ao enviar. Tente novamente.");
+        setSubmitting(false);
+        return;
+      }
+
+      localStorage.setItem("respondent_id", data.respondent_id);
+      setMyAnswers({ ...answers });
+      setTotalCount(data.count);
+      setShowMyAnswers(true);
+      setScreen("thanks");
+      loadResults();
+    } catch {
+      setSubmitError("Erro de conexão. Verifique sua conexão e tente novamente.");
+    }
+
+    setSubmitting(false);
+  };
+
+  const goTo = s => {
+    setScreen(s);
+    if (s === "results" && !results) loadResults();
+  };
+
+  // -------------------------------------------------------------------------
+  // Shared card wrapper
+  // -------------------------------------------------------------------------
+
+  const Card = ({ children, style = {} }) => (
+    <div style={{ background: C.card, borderRadius: 12, border: `1px solid ${C.bdr}`, ...style }}>
+      {children}
+    </div>
+  );
+
+  // -------------------------------------------------------------------------
+  // Render
+  // -------------------------------------------------------------------------
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.bg, color: C.ink, fontFamily: "'Source Sans 3',system-ui,sans-serif" }}>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400;500;600;700&family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&display=swap"
+        rel="stylesheet"
+      />
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { -webkit-font-smoothing: antialiased; }
+        input[type=range] { cursor: pointer; }
+      `}</style>
+
+      {/* Header / nav */}
+      <header style={{
+        position: "sticky", top: 0, zIndex: 50,
+        background: C.bg, borderBottom: `1px solid ${C.bdr}`, padding: "10px 0",
+      }}>
+        <div style={{
+          maxWidth: 680, margin: "0 auto", padding: "0 16px",
+          display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8,
+        }}>
+          <div style={{ minWidth: 0 }}>
+            <h1 style={{ fontFamily: "Fraunces,Georgia,serif", fontSize: 17, fontWeight: 700, letterSpacing: "-.02em" }}>
+              Pesquisa de Probabilidade
+            </h1>
+            <p style={{ fontSize: 11, color: C.mut }}>Expressões probabilísticas em português</p>
+          </div>
+          <nav style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+            {[["survey", "Pesquisa"], ["results", "Resultados"]].map(([s, label]) => {
+              const active = screen === s || (screen === "thanks" && s === "results");
+              return (
+                <button key={s} onClick={() => goTo(s)} style={{
+                  padding: "5px 14px", border: "none", borderRadius: 6, cursor: "pointer",
+                  fontSize: 13, fontWeight: 600, transition: "all .15s",
+                  background: active ? C.acc : "transparent",
+                  color: active ? "#fff" : C.mut,
+                }}>
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      <main style={{
+        maxWidth: 680, margin: "0 auto",
+        padding: "16px 16px 80px",
+        display: "flex", flexDirection: "column", gap: 16,
+      }}>
+
+        {/* ================================================================
+            SURVEY SCREEN
+        ================================================================ */}
+        {screen === "survey" && (<>
+
+          {/* Intro card */}
+          <Card style={{ padding: 20 }}>
+            <h2 style={{ fontFamily: "Fraunces,Georgia,serif", fontSize: 20, fontWeight: 700, marginBottom: 10, letterSpacing: "-.01em" }}>
+              Como você quantifica a incerteza?
+            </h2>
+            <p style={{ fontSize: 14, lineHeight: 1.7, color: C.mut, marginBottom: 8 }}>
+              Quando alguém diz "provavelmente", que número vem na sua cabeça? 70%? 85%? 50%?
+            </p>
+            <p style={{ fontSize: 14, lineHeight: 1.7, color: C.mut, marginBottom: 8 }}>
+              Essa pesquisa investiga como falantes de português mapeiam expressões do dia a dia
+              para valores numéricos de probabilidade. Expressões como "é batata", "vai saber" ou
+              "nem a pau" carregam uma noção intuitiva de chance, mas cada pessoa pode interpretar
+              de um jeito diferente.
+            </p>
+            <p style={{ fontSize: 14, lineHeight: 1.7, color: C.mut, marginBottom: 8 }}>
+              São {expressions.length || 28} expressões. Para cada uma, arraste o controle para
+              o valor entre 0% e 100% que você associa a ela. Não existe resposta certa.
+            </p>
+            <p style={{ fontSize: 14, lineHeight: 1.7, color: C.mut }}>
+              No final, você vê como suas respostas se comparam com as dos outros participantes.
+            </p>
+            {alreadyAnswered && (
+              <div style={{
+                marginTop: 14, padding: "10px 14px", borderRadius: 8,
+                background: "#fef3c7", border: "1px solid #fde68a",
+                fontSize: 13, color: "#92400e", fontWeight: 500,
+              }}>
+                Você já participou antes. Pode responder de novo para atualizar suas respostas.
+              </div>
+            )}
+            {totalCount != null && totalCount > 0 && (
+              <p style={{ fontSize: 13, color: C.acc, marginTop: 12, fontWeight: 600 }}>
+                {totalCount} {totalCount === 1 ? "resposta" : "respostas"} até agora
+              </p>
+            )}
+          </Card>
+
+          {/* Expressions card */}
+          <Card style={{ padding: 16 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8, padding: "0 4px" }}>
+              <h3 style={{ fontFamily: "Fraunces,Georgia,serif", fontSize: 15, fontWeight: 600 }}>
+                Expressões
+              </h3>
+              <span style={{ fontSize: 12, color: C.mut, fontVariantNumeric: "tabular-nums" }}>
+                {answeredCount}/{expressions.length}
+              </span>
+            </div>
+
+            {/* Progress bar */}
+            <div style={{ height: 3, borderRadius: 2, background: C.trk, marginBottom: 14 }}>
+              <div style={{
+                height: 3, borderRadius: 2, background: C.acc, transition: "width .25s",
+                width: expressions.length ? `${(answeredCount / expressions.length) * 100}%` : "0%",
+              }} />
+            </div>
+
+            {loadingExprs ? (
+              <p style={{ fontSize: 14, color: C.mut, padding: "16px 4px" }}>
+                Carregando expressões...
+              </p>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {shuffled.map((expr, i) => (
+                  <div key={expr.expression_id} style={{
+                    padding: 10, borderRadius: 8,
+                    background: i % 2 === 0 ? C.bg : "transparent",
+                  }}>
+                    <div style={{
+                      fontSize: 14, fontWeight: 500, marginBottom: 4, lineHeight: 1.3,
+                      color: answers[expr.expression_id] != null ? C.ink : C.mut,
+                    }}>
+                      <span style={{ color: C.mut, fontSize: 12, marginRight: 5 }}>{i + 1}.</span>
+                      "{expr.expression}"
+                    </div>
+                    <Slider
+                      value={answers[expr.expression_id] ?? null}
+                      onChange={v => setAnswers(prev => ({ ...prev, [expr.expression_id]: v }))}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {/* Demographics card */}
+          <Card style={{ padding: 20 }}>
+            <h3 style={{ fontFamily: "Fraunces,Georgia,serif", fontSize: 15, fontWeight: 600, marginBottom: 4 }}>
+              Sobre você{" "}
+              <span style={{ fontWeight: 400, fontSize: 13, color: C.mut }}>(opcional)</span>
+            </h3>
+            <p style={{ fontSize: 12, color: C.mut, marginBottom: 14 }}>
+              Para análise de variação demográfica, regional e por familiaridade com probabilidade.
+            </p>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+              {[
+                { label: "Faixa etária",                    key: "age",               opts: AGES },
+                { label: "Gênero",                          key: "gender",            opts: GENDERS },
+                { label: "Estado",                          key: "state",             opts: ESTADOS },
+                { label: "Português nativo?",               key: "native_speaker",    opts: ["Sim", "Não"] },
+                { label: "Escolaridade",                    key: "education",         opts: EDUCATION },
+                { label: "Área de formação/atuação",        key: "field",             opts: FIELDS },
+                { label: "Familiaridade com probabilidade", key: "stats_familiarity", opts: STATS },
+              ].map(f => (
+                <div key={f.key}>
+                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: C.ink, marginBottom: 5 }}>
+                    {f.label}
+                  </label>
+                  <select
+                    value={demographics[f.key]}
+                    onChange={e => setDemographics(prev => ({ ...prev, [f.key]: e.target.value }))}
+                    style={{
+                      width: "100%", padding: "9px 12px", borderRadius: 8,
+                      border: `1px solid ${C.bdr}`, fontSize: 14, minHeight: 44,
+                      background: C.bg, color: C.ink, appearance: "auto",
+                    }}
+                  >
+                    <option value="">Selecionar</option>
+                    {f.opts.map(o => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {/* Submit error */}
+          {submitError && (
+            <div style={{
+              padding: "12px 16px", borderRadius: 8,
+              background: "#fef2f2", border: "1px solid #fecaca",
+              fontSize: 14, color: "#991b1b",
+            }}>
+              {submitError}
+            </div>
+          )}
+
+          {/* Turnstile invisible widget */}
+          <div ref={turnstileContainerRef} />
+
+          {/* Submit button */}
+          <button
+            onClick={handleSubmit}
+            disabled={!allAnswered || submitting}
+            style={{
+              width: "100%", padding: 14, borderRadius: 10, border: "none",
+              fontSize: 15, fontWeight: 700, transition: "all .2s",
+              cursor: allAnswered && !submitting ? "pointer" : "not-allowed",
+              background: allAnswered ? C.acc : C.trk,
+              color: allAnswered ? "#fff" : C.mut,
+              boxShadow: allAnswered ? "0 4px 16px rgba(194,65,12,.25)" : "none",
+            }}
+          >
+            {submitting
+              ? "Enviando..."
+              : allAnswered
+                ? "Enviar respostas"
+                : `Responda todas as expressões (${answeredCount}/${expressions.length})`}
+          </button>
+        </>)}
+
+        {/* ================================================================
+            THANKS SCREEN
+        ================================================================ */}
+        {screen === "thanks" && (<>
+          <Card style={{ padding: "24px 20px", textAlign: "center" }}>
+            <div style={{
+              width: 48, height: 48, borderRadius: "50%", background: "#dcfce7",
+              display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 12,
+            }}>
+              <span style={{ fontSize: 24, lineHeight: 1 }}>✓</span>
+            </div>
+            <h2 style={{ fontFamily: "Fraunces,Georgia,serif", fontSize: 20, fontWeight: 700, marginBottom: 6 }}>
+              Valeu!
+            </h2>
+            <p style={{ fontSize: 14, color: C.mut, lineHeight: 1.5, marginBottom: 14 }}>
+              Resposta registrada.
+              {totalCount != null && ` Você foi o participante número ${totalCount}.`}
+            </p>
+            <button
+              onClick={() => setShowMyAnswers(v => !v)}
+              style={{
+                padding: "7px 18px", borderRadius: 8, cursor: "pointer",
+                border: `1.5px solid ${C.acc}`, fontSize: 13, fontWeight: 600,
+                background: showMyAnswers ? C.acc : "transparent",
+                color: showMyAnswers ? "#fff" : C.acc, transition: "all .15s",
+              }}
+            >
+              {showMyAnswers ? "Ocultar minhas respostas" : "Mostrar minhas respostas"}
+            </button>
+          </Card>
+
+          <Card style={{ padding: "16px 14px" }}>
+            <p style={{ fontSize: 11, color: C.mut, marginBottom: 12, lineHeight: 1.4, padding: "0 4px" }}>
+              Caixa = Q1-Q3 · Traço = mediana · Bigodes = Q10-Q90
+              {showMyAnswers && <span style={{ color: C.acc, fontWeight: 600 }}> · ▼ sua resposta</span>}
+            </p>
+            {loadingResults ? (
+              <p style={{ fontSize: 14, color: C.mut }}>Carregando resultados...</p>
+            ) : results ? (
+              <BarChart stats={results.stats} myAnswers={showMyAnswers ? myAnswers : null} />
+            ) : null}
+          </Card>
+        </>)}
+
+        {/* ================================================================
+            RESULTS SCREEN
+        ================================================================ */}
+        {screen === "results" && (<>
+          <Card style={{ padding: 20 }}>
+            <h2 style={{ fontFamily: "Fraunces,Georgia,serif", fontSize: 20, fontWeight: 700, marginBottom: 6 }}>
+              Resultados
+            </h2>
+            <p style={{ fontSize: 14, color: C.mut, lineHeight: 1.5 }}>
+              {loadingResults
+                ? "Carregando..."
+                : results == null
+                  ? "Sem dados."
+                  : results.count === 0
+                    ? "Nenhuma resposta ainda."
+                    : `${results.count} resposta${results.count !== 1 ? "s" : ""} - ordenadas por mediana.`}
+            </p>
+          </Card>
+
+          {!loadingResults && results && results.count > 0 && (
+            <Card style={{ padding: "16px 14px" }}>
+              <p style={{ fontSize: 11, color: C.mut, marginBottom: 12, lineHeight: 1.4, padding: "0 4px" }}>
+                Caixa = Q1-Q3 · Traço = mediana · Bigodes = Q10-Q90
+              </p>
+              <BarChart stats={results.stats} myAnswers={null} />
+            </Card>
+          )}
+
+          {!loadingResults && results && results.count === 0 && (
+            <Card style={{ padding: "40px 20px", textAlign: "center" }}>
+              <p style={{ fontSize: 14, color: C.mut, marginBottom: 14 }}>
+                Seja o primeiro a participar!
+              </p>
+              <button
+                onClick={() => setScreen("survey")}
+                style={{
+                  padding: "10px 22px", borderRadius: 8, border: "none",
+                  background: C.acc, color: "#fff", fontSize: 14, fontWeight: 600, cursor: "pointer",
+                }}
+              >
+                Ir para a pesquisa
+              </button>
+            </Card>
+          )}
+        </>)}
+      </main>
+
+      <footer style={{
+        borderTop: `1px solid ${C.bdr}`, padding: "14px 16px",
+        textAlign: "center", fontSize: 11, color: C.mut, lineHeight: 1.5,
+      }}>
+        Inspirado por{" "}
+        <a
+          href="https://www.probabilitysurvey.com/"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: C.acc, textDecoration: "none" }}
+        >
+          probabilitysurvey.com
+        </a>
+        {" "}(Mauboussin et al.) e Mosteller & Youtz (1990).
+      </footer>
+    </div>
+  );
+}

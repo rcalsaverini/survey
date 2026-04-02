@@ -22,7 +22,7 @@ Screens, components, user flows, state management, slider behavior, API integrat
 
 ### [API_SPEC.md](docs/API_SPEC.md)
 
-Complete API contract: endpoints, Pydantic models, request/response shapes, error format, validation pipeline, CORS, Turnstile flow, upsert logic, query construction, and environment variables. Read this to implement the Python Worker.
+Complete API contract: endpoints, Zod schemas, request/response shapes, error format, validation pipeline, CORS, Turnstile flow, upsert logic, query construction, and environment variables. Read this to implement the TypeScript Worker.
 
 ### [schema.sql](./sql/schema.sql)
 
@@ -40,8 +40,8 @@ Prerequisites, local development setup (frontend + Worker + D1), production boot
 
 | Name                      | Classification               | Storage                                  |
 |---------------------------|------------------------------|------------------------------------------|
-| `TURNSTILE_SECRET`        | Secret -- never commit       | `pywrangler secret put TURNSTILE_SECRET` |
-| `IP_SALT`                 | Secret -- never commit       | `pywrangler secret put IP_SALT`          |
+| `TURNSTILE_SECRET`        | Secret -- never commit       | `wrangler secret put TURNSTILE_SECRET`   |
+| `IP_SALT`                 | Secret -- never commit       | `wrangler secret put IP_SALT`            |
 | `TURNSTILE_SITE_KEY`      | Public var -- safe to commit | `wrangler.toml` under `[vars]`           |
 | `VITE_TURNSTILE_SITE_KEY` | Public var -- safe to commit | `.env` or CI environment variable        |
 
@@ -55,7 +55,7 @@ Prerequisites, local development setup (frontend + Worker + D1), production boot
 
 **Never hardcode in source:**
 
-- `TURNSTILE_SECRET` and `IP_SALT` are accessed only via `env.TURNSTILE_SECRET` and `env.IP_SALT` inside `worker/index.py`. No other access pattern is acceptable.
+- `TURNSTILE_SECRET` and `IP_SALT` are accessed only via `c.env.TURNSTILE_SECRET` and `c.env.IP_SALT` inside `worker/index.ts`. No other access pattern is acceptable.
 - `VITE_TURNSTILE_SITE_KEY` is injected at build time by Vite from the environment. It must never appear as a string literal in any `.jsx` or `.js` file.
 
 **`wrangler.toml` rules:**
@@ -65,7 +65,7 @@ Prerequisites, local development setup (frontend + Worker + D1), production boot
 
 ### Local development secrets
 
-Copy `.dev.vars.example` to `.dev.vars` and fill in the values. Wrangler and pywrangler load `.dev.vars` automatically during local dev. `.dev.vars` is gitignored; `.dev.vars.example` is safe to commit (contains only key names, no values).
+Copy `.dev.vars.example` to `.dev.vars` and fill in the values. Wrangler loads `.dev.vars` automatically during local dev. `.dev.vars` is gitignored; `.dev.vars.example` is safe to commit (contains only key names, no values).
 
 ```bash
 cp .dev.vars.example .dev.vars

@@ -47,7 +47,7 @@ flowchart LR
 
 ### API
 
-- Stack: Python + pywrangler + FastAPI + Pydantic (validation) + prepared statements for D1.
+- Stack: TypeScript + Hono + Zod (validation) + prepared statements for D1.
 - Rate limiting via Cloudflare Workers Rate Limiting binding (edge-level, no D1 queries).
 
 Three endpoints:
@@ -216,6 +216,6 @@ INSERT INTO expressions (id, expression) VALUES
 
 ### Anti-spam
 
-- **Turnstile**: Managed mode (invisible in most cases, challenges when suspicious). Site key is public (in frontend). Secret key stored as Worker secret (`pywrangler secret put TURNSTILE_SECRET`). Validated server-side on every POST /survey/.
+- **Turnstile**: Managed mode (invisible in most cases, challenges when suspicious). Site key is public (in frontend). Secret key stored as Worker secret (`wrangler secret put TURNSTILE_SECRET`). Validated server-side on every POST /survey/.
 - **Rate limiting**: Cloudflare Workers Rate Limiting binding (edge-level, no D1 overhead). 3 requests per IP per 10 minutes.
-- **IP hashing**: SHA-256(IP + salt) stored in respondents for identity validation on re-submission. Salt stored as Worker secret (`pywrangler secret put IP_SALT`).
+- **IP hashing**: SHA-256(IP + salt) stored in respondents for identity validation on re-submission. Salt stored as Worker secret (`wrangler secret put IP_SALT`).

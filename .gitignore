@@ -1,3 +1,4 @@
+########################################
 # AI configs
 .claude/
 
@@ -6,15 +7,21 @@ node_modules/
 
 # Build output
 dist/
+dist-ssr/
+build/
+.vite/
 
 # Wrangler local state and secrets
 .wrangler/
 .dev.vars
+wrangler.lock
+wrangler-temp/
 
 # Environment files (may contain VITE_TURNSTILE_SITE_KEY)
 .env
 .env.*
 *.env
+*.local
 
 # Local D1 databases
 *.db
@@ -27,7 +34,42 @@ __pycache__/
 .python-version
 .uv/
 .venv/
+venv/
+.eggs/
+*.egg-info/
+*.dist-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+pip-log.txt
 
-# OS
+# Node/JS logs and caches
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+.npm/
+.eslintcache
+coverage/
+.nyc_output/
+
+# Editor/IDE and OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
 .DS_Store
 Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.swp
+*.swo
+*.bak
+*~
+*.tmp

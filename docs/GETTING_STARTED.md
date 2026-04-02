@@ -3,9 +3,7 @@
 ## Prerequisites
 
 - [Node.js](https://nodejs.org/) 18+ (tested: v24.14.1)
-- [uv](https://docs.astral.sh/uv/) (tested: 0.11.3) -- used to run pywrangler without a global install
 - [Wrangler](https://developers.cloudflare.com/workers/wrangler/) 4+ -- install globally: `npm install -g wrangler` (tested: 4.80.0)
-- pywrangler is invoked via `uvx --from workers-py pywrangler` (no global install needed; tested: 1.9.2)
 - A Cloudflare account (free tier is sufficient)
 
 ## Project Structure
@@ -16,18 +14,18 @@ prob-survey/
 │   ├── ARCHITECTURE.md        # system topology, infra, database schema
 │   ├── SURVEY_DESIGN.md       # methodology, expressions, statistics
 │   ├── FRONTEND.md            # screens, components, state, user flows
-│   └── API_SPEC.md            # endpoint contracts, Pydantic models, errors
+│   └── API_SPEC.md            # endpoint contracts, Zod schemas, errors
 ├── src/
 │   ├── App.jsx                # React SPA (survey + results screens)
 │   └── main.jsx               # Vite entrypoint
 ├── worker/
-│   └── index.py               # Cloudflare Worker (FastAPI + D1)
+│   └── index.ts               # Cloudflare Worker (Hono + Zod + D1)
 ├── dist/                      # Vite build output (generated, gitignored)
-├── schema.sql                 # D1 DDL + seed data (idempotent)
 ├── wrangler.toml              # Cloudflare Worker config + D1 binding
-├── pyproject.toml             # Python Worker dependencies
-├── package.json               # Frontend dependencies + scripts
+├── tsconfig.json              # TypeScript config for Worker
+├── package.json               # All dependencies + scripts
 ├── vite.config.js             # Vite config (dev proxy for /api/*)
+├── schema.sql                 # D1 DDL + seed data (idempotent)
 ├── CLAUDE.md                  # Documentation index (read this first)
 └── README.md
 ```
@@ -40,19 +38,19 @@ These steps take a fresh clone to a fully running local dev environment.
 
 #### 1. Install prerequisites
 
-Install [Node.js](https://nodejs.org/) 18+ and [uv](https://docs.astral.sh/uv/), then install Wrangler globally:
+Install [Node.js](https://nodejs.org/) 18+, then install Wrangler globally:
 
 ```bash
 npm install -g wrangler
 ```
 
-pywrangler does not need a global install -- it is invoked via `uvx` on demand.
-
-#### 2. Install frontend dependencies
+#### 2. Install dependencies
 
 ```bash
 npm install
 ```
+
+This installs both the frontend (React, Vite) and Worker (Hono, Zod, TypeScript) dependencies.
 
 #### 3. Set up local secrets
 
@@ -75,8 +73,8 @@ This creates a local SQLite file under `.wrangler/state/v3/d1/` seeded with all 
 In two separate terminals:
 
 ```bash
-# Terminal 1: Python Worker (API) on http://localhost:8787
-uvx --from workers-py pywrangler dev
+# Terminal 1: TypeScript Worker (API) on http://localhost:8787
+wrangler dev
 
 # Terminal 2: React frontend on http://localhost:5173
 npm run dev
@@ -126,8 +124,8 @@ In the Cloudflare dashboard: Turnstile > Add site. Choose "Invisible" mode. Copy
 Interactive prompts -- values are never stored in files:
 
 ```bash
-uvx --from workers-py pywrangler secret put TURNSTILE_SECRET
-uvx --from workers-py pywrangler secret put IP_SALT
+wrangler secret put TURNSTILE_SECRET
+wrangler secret put IP_SALT
 ```
 
 For `IP_SALT`, use a random string (e.g. output of `openssl rand -hex 32`).
@@ -162,7 +160,7 @@ npm run dev                    # Vite dev server on http://localhost:5173
 ### Worker
 
 ```bash
-uvx --from workers-py pywrangler dev    # Python Worker on http://localhost:8787
+wrangler dev                   # TypeScript Worker on http://localhost:8787
 ```
 
 The local D1 database lives under `.wrangler/state/v3/d1/` and persists between runs.
@@ -171,7 +169,7 @@ The local D1 database lives under `.wrangler/state/v3/d1/` and persists between 
 
 ```bash
 # Deploy the Worker (API)
-uvx --from workers-py pywrangler deploy
+wrangler deploy
 
 # Build and deploy the frontend (static site)
 npm run build

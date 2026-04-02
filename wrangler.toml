@@ -1,17 +1,30 @@
 name = "prob-survey-worker"
-main = "worker/index.py"
+main = "worker/index.ts"
 compatibility_date = "2024-09-23"
-compatibility_flags = ["python_workers"]
 
 # Public vars only. Secrets (TURNSTILE_SECRET, IP_SALT) go via:
-#   pywrangler secret put TURNSTILE_SECRET
-#   pywrangler secret put IP_SALT
+#   wrangler secret put TURNSTILE_SECRET
+#   wrangler secret put IP_SALT
 [vars]
-TURNSTILE_SITE_KEY = ""
+TURNSTILE_SITE_KEY = "0x4AAAAAACzsmFCaLN42jjXK"
 
 # D1 database binding.
 # After running `wrangler d1 create prob-survey`, replace database_id below.
 [[d1_databases]]
 binding = "DB"
 database_name = "prob-survey"
-database_id = "placeholder-replace-after-wrangler-d1-create"
+database_id = "05250b46-ae91-4aa7-a2d9-7201c235776a"
+
+# Rate limiting: add this block for production deployment on a paid Cloudflare plan.
+# The local miniflare runtime only accepts period 10 or 60 (seconds), not 600,
+# and the binding runs "remote" even in dev -- so it's omitted here.
+# The worker checks `env.RATE_LIMITER` and skips if absent (free plan / local dev).
+#
+# [[unsafe.bindings]]
+# name = "RATE_LIMITER"
+# type = "ratelimit"
+# namespace_id = "1001"           # use the actual namespace ID from the CF dashboard
+#
+# [unsafe.bindings.simple]
+# limit = 3
+# period = 60                     # 60-second window; CF doesn't support 600 in local dev

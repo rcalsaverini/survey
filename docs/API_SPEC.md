@@ -1,6 +1,6 @@
 # API_SPEC
 
-Python Worker (FastAPI + Pydantic) deployed on Cloudflare Workers via pywrangler.
+TypeScript Worker (Hono + Zod) deployed on Cloudflare Workers.
 
 Base path: `/api`
 
@@ -32,6 +32,89 @@ All 4xx and 5xx responses use this JSON shape:
 Content-Type is always `application/json`, including errors.
 
 
+## Environment Bindings
+
+Typed via the `Env` interface in `worker/index.ts`:
+
+```typescript
+interface Env {
+  DB: D1Database;
+  TURNSTILE_SECRET: string;
+  IP_SALT: string;
+  TURNSTILE_SITE_KEY: string;
+  RATE_LIMITER?: { limit: (opts: { key: string }) => Promise<{ success: boolean }> };
+}
+```
+
+| Name                 | Type       | Where                   | Description                                                                    |
+|----------------------|------------|-------------------------|--------------------------------------------------------------------------------|
+| `TURNSTILE_SECRET`   | secret     | `wrangler secret put`   | Turnstile server-side verification key                                         |
+| `IP_SALT`            | secret     | `wrangler secret put`   | Salt for IP hashing                                                            |
+| `DB`                 | D1 binding | `wrangler.toml`         | D1 database binding                                                            |
+| `TURNSTILE_SITE_KEY` | var        | `wrangler.toml`         | Public Turnstile site key (also used in frontend as `VITE_TURNSTILE_SITE_KEY`) |
+| `RATE_LIMITER`       | binding    | `wrangler.toml`         | Optional rate limiting binding (paid plan only; skipped in local dev)          |
+
+
+## Zod Schemas
+
+```typescript
+const SurveyAnswerSchema = z.object({
+  expression_id: z.number().int(),
+  probability_estimate: z.number().int().min(0).max(100),
+});
+
+const DemographicsSchema = z.object({
+  age: z.string().optional().nullable(),
+  gender: z.string().optional().nullable(),
+  state: z.string().optional().nullable(),
+  native_speaker: z.string().optional().nullable(),
+  education: z.string().optional().nullable(),
+  field: z.string().optional().nullable(),
+  stats_familiarity: z.string().optional().nullable(),
+});
+
+const SubmitRequestSchema = z.object({
+  respondent_id: z.string().nullable().optional(),
+  turnstile_token: z.string(),
+  demographics: DemographicsSchema.default({}),
+  survey: z.array(SurveyAnswerSchema).length(28),
+}).superRefine((data, ctx) => {
+  const ids = new Set(data.survey.map((a) => a.expression_id));
+  if (ids.size !== 28) {
+    ctx.addIssue({ code: "custom", message: "Duplicate expression_id" });
+  }
+  for (let i = 1; i <= 28; i++) {
+    if (!ids.has(i)) {
+      ctx.addIssue({ code: "custom", message: `Missing expression_id ${i}` });
+    }
+  }
+});
+```
+
+Closed-list validation sets (checked after Zod parse):
+
+```typescript
+const VALID_AGE = new Set(["< 18", "18-24", "25-34", "35-44", "45-54", "55-64", "65+"]);
+const VALID_GENDER = new Set(["Masculino", "Feminino", "Não-binário", "Prefiro não dizer"]);
+const VALID_STATE = new Set([
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA",
+  "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN",
+  "RO", "RR", "RS", "SC", "SE", "SP", "TO", "Fora do Brasil",
+]);
+const VALID_NATIVE = new Set(["Sim", "Não"]);
+const VALID_EDUCATION = new Set([
+  "Ensino Fundamental", "Ensino Médio", "Superior incompleto",
+  "Superior completo", "Pós-graduação",
+]);
+const VALID_FIELD = new Set([
+  "Exatas / Engenharia", "Saúde", "Humanas", "Biológicas",
+  "Negócios / Economia", "Artes / Comunicação", "Outra",
+]);
+const VALID_STATS = new Set(["Nunca estudei", "Vi na escola/faculdade", "Uso no trabalho"]);
+```
+
+If a demographics field is non-null and not in its valid set, return 400. Null/undefined values are always accepted.
+
 ## Endpoints
 
 ### `GET /api/expressions/`
@@ -50,10 +133,9 @@ Returns all expressions from the `expressions` table. No authentication, no rate
 }
 ```
 
-**Headers:** `Cache-Control: public, max-age=3600` (expressions change rarely).
+**Headers:** `Cache-Control: public, max-age=3600`
 
 **Query:** `SELECT id, expression FROM expressions ORDER BY id`
-
 
 ---
 
@@ -62,11 +144,12 @@ Returns all expressions from the `expressions` table. No authentication, no rate
 Submit or update a survey response.
 
 **Request headers:**
-```
+
+```http
 Content-Type: application/json
 ```
 
-**Request body (Pydantic model: `SubmitRequest`):**
+**Request body:**
 
 ```json
 {
@@ -89,58 +172,6 @@ Content-Type: application/json
 }
 ```
 
-#### Pydantic Models
-
-```python
-class SurveyAnswer(BaseModel):
-    expression_id: int
-    probability_estimate: int = Field(ge=0, le=100)
-
-class Demographics(BaseModel):
-    age: str | None = None
-    gender: str | None = None
-    state: str | None = None
-    native_speaker: str | None = None
-    education: str | None = None
-    field: str | None = None
-    stats_familiarity: str | None = None
-
-class SubmitRequest(BaseModel):
-    respondent_id: str | None = None
-    turnstile_token: str
-    demographics: Demographics = Demographics()
-    survey: list[SurveyAnswer]
-
-    @model_validator(mode="after")
-    def validate_survey(self):
-        if len(self.survey) != 28:
-            raise ValueError("Exactly 28 answers required")
-        ids = {a.expression_id for a in self.survey}
-        if len(ids) != 28:
-            raise ValueError("Duplicate expression_id")
-        if ids != set(range(1, 29)):
-            raise ValueError("Invalid expression_id values")
-        return self
-```
-
-Demographics values are validated against closed lists:
-
-```python
-VALID_AGE = {"< 18", "18-24", "25-34", "35-44", "45-54", "55-64", "65+"}
-VALID_GENDER = {"Masculino", "Feminino", "Não-binário", "Prefiro não dizer"}
-VALID_STATE = {"AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA",
-               "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR", "RJ", "RN",
-               "RO", "RR", "RS", "SC", "SE", "SP", "TO", "Fora do Brasil"}
-VALID_NATIVE = {"Sim", "Não"}
-VALID_EDUCATION = {"Ensino Fundamental", "Ensino Médio", "Superior incompleto",
-                   "Superior completo", "Pós-graduação"}
-VALID_FIELD = {"Exatas / Engenharia", "Saúde", "Humanas", "Biológicas",
-               "Negócios / Economia", "Artes / Comunicação", "Outra"}
-VALID_STATS = {"Nunca estudei", "Vi na escola/faculdade", "Uso no trabalho"}
-```
-
-If a demographics field is not null and not in its valid set, return 400. Null values are always accepted (fields are optional).
-
 #### Validation Pipeline
 
 Executed in order. First failure short-circuits.
@@ -151,7 +182,7 @@ Executed in order. First failure short-circuits.
 POST https://challenges.cloudflare.com/turnstile/v0/siteverify
 Content-Type: application/json
 
-{"secret": env.TURNSTILE_SECRET, "response": body.turnstile_token, "remoteip": client_ip}
+{"secret": env.TURNSTILE_SECRET, "response": body.turnstile_token, "remoteip": clientIp}
 ```
 
 If response `success` is false: return 403.
@@ -162,7 +193,15 @@ If response `success` is false: return 403.
 
 **Step 2 - Rate limiting:**
 
-Check Cloudflare Rate Limiting binding (3 requests per IP per 10 minutes). If exceeded: return 429.
+Check Cloudflare Rate Limiting binding (3 requests per IP per 10 minutes). Binding is optional -- skipped if absent (local dev, free plan).
+
+```typescript
+const rateLimiter = env.RATE_LIMITER;
+if (rateLimiter) {
+  const outcome = await rateLimiter.limit({ key: clientIp });
+  if (!outcome.success) return c.json({ error: "rate_limited", ... }, 429);
+}
+```
 
 ```json
 {"error": "rate_limited", "detail": "Too many submissions. Try again in a few minutes."}
@@ -170,69 +209,45 @@ Check Cloudflare Rate Limiting binding (3 requests per IP per 10 minutes). If ex
 
 **Step 3 - Schema validation:**
 
-Handled automatically by Pydantic. If validation fails: return 422 (FastAPI default).
+Parse body with `SubmitRequestSchema.safeParse(body)`. If validation fails: return 422.
 
 ```json
-{"detail": [{"loc": ["body", "survey"], "msg": "Exactly 28 answers required", "type": "value_error"}]}
+{"error": "validation_error", "detail": [{"code": "custom", "message": "Duplicate expression_id", "path": []}]}
 ```
 
-Note: 422 is FastAPI's default for validation errors. The shape differs from our custom error shape (it uses FastAPI's standard error list format).
+**Step 4 - Demographics closed-list validation:**
 
-**Step 4 - Identity check (only if respondent_id is not null):**
+After Zod parse, check each non-null demographics field against its valid set. Return 400 on first mismatch.
+
+```json
+{"error": "invalid_demographics", "detail": "Invalid demographic value: \"foo\""}
+```
+
+**Step 5 - Identity check (only if respondent_id is not null):**
 
 ```sql
 SELECT ip_hash FROM respondents WHERE id = ?
 ```
 
-If no row found or `ip_hash` does not match `SHA-256(client_ip + env.IP_SALT)`: return 403.
+If no row found or `ip_hash` does not match `SHA-256(clientIp + env.IP_SALT)`: return 403.
 
 ```json
 {"error": "invalid_respondent", "detail": "Respondent ID does not match this session"}
 ```
 
-**Step 5 - Upsert:**
+**Step 6 - Upsert:**
 
 Two paths based on whether `respondent_id` is null:
 
 **Path A - New respondent (respondent_id is null):**
 
-Generate `id = uuid4().hex[:16]`. Compute `ip_hash = SHA-256(client_ip + env.IP_SALT)`.
+Generate `id = crypto.randomUUID().replace(/-/g, "").slice(0, 16)`. Compute `ipHash = SHA-256(clientIp + env.IP_SALT)` via Web Crypto API.
 
-```python
-statements = [
-    db.prepare(
-        "INSERT INTO respondents (id, age, gender, state, native_speaker, "
-        "education, field, stats_familiarity, ip_hash) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).bind(id, *demographic_values, ip_hash),
-]
-for answer in body.survey:
-    statements.append(
-        db.prepare("INSERT INTO answers (respondent_id, expression_id, value) VALUES (?, ?, ?)")
-        .bind(id, answer.expression_id, answer.probability_estimate)
-    )
-await db.batch(statements)  # 29 statements, atomic
-```
+Batch: INSERT respondent + 28 answer INSERTs (29 statements, atomic).
 
 **Path B - Returning respondent (respondent_id provided, passed identity check):**
 
-Update demographics and replace all answers:
-
-```python
-statements = [
-    db.prepare(
-        "UPDATE respondents SET age=?, gender=?, state=?, native_speaker=?, "
-        "education=?, field=?, stats_familiarity=? WHERE id=?"
-    ).bind(*demographic_values, respondent_id),
-    db.prepare("DELETE FROM answers WHERE respondent_id = ?").bind(respondent_id),
-]
-for answer in body.survey:
-    statements.append(
-        db.prepare("INSERT INTO answers (respondent_id, expression_id, value) VALUES (?, ?, ?)")
-        .bind(respondent_id, answer.expression_id, answer.probability_estimate)
-    )
-await db.batch(statements)  # 30 statements, atomic
-```
+Batch: UPDATE respondent demographics + DELETE old answers + 28 answer INSERTs (30 statements, atomic).
 
 **Response 200:**
 
@@ -244,11 +259,7 @@ await db.batch(statements)  # 30 statements, atomic
 }
 ```
 
-`count` is the total number of respondents after this submission:
-
-```sql
-SELECT COUNT(*) as cnt FROM respondents
-```
+`count` is fetched after upsert: `SELECT COUNT(*) as cnt FROM respondents`.
 
 
 ---
@@ -271,35 +282,59 @@ Returns aggregated statistics for all expressions. Optionally filtered by demogr
 
 Invalid filter values are silently ignored (treated as no filter for that field).
 
-**Query construction:**
+**Query construction (TypeScript):**
 
-```python
-where_clauses = []
-params = []
-for key, value in filters.items():
-    if value and key in FILTERABLE_FIELDS:
-        where_clauses.append(f"r.{key} = ?")
-        params.append(value)
+```typescript
+const FILTERABLE_FIELDS = new Set([
+  "age", "gender", "state", "native_speaker",
+  "education", "field", "stats_familiarity",
+]);
 
-where_sql = " AND ".join(where_clauses)
-join = "JOIN respondents r ON a.respondent_id = r.id" if where_clauses else ""
-where = f"WHERE {where_sql}" if where_clauses else ""
+const whereClauses: string[] = [];
+const bindVals: string[] = [];
 
-query = f"SELECT a.expression_id, a.value FROM answers a {join} {where} ORDER BY a.expression_id, a.value"
+for (const key of FILTERABLE_FIELDS) {
+  const value = url.searchParams.get(key);
+  if (value) {
+    whereClauses.push(`r.${key} = ?`);
+    bindVals.push(value);
+  }
+}
+
+const join = whereClauses.length ? "JOIN respondents r ON a.respondent_id = r.id" : "";
+const where = whereClauses.length ? "WHERE " + whereClauses.join(" AND ") : "";
+const sql = `SELECT a.expression_id, a.value FROM answers a ${join} ${where} ORDER BY a.expression_id, a.value`;
 ```
 
-Note: field names in WHERE clauses are hardcoded from a set, never from user input. Only the values are parameterized. This prevents SQL injection.
+Field names in WHERE clauses come from a hardcoded set, never from user input. Only values are parameterized.
 
-**Aggregation (in Python, not SQL):**
+**Aggregation (in TypeScript, not SQL):**
 
-```python
-def compute_stats(values: list[int]) -> dict:
-    # quantiles at 10, 25, 50, 75, 90
-    # histogram in bins of 10 (0-10, 10-20, ..., 90-100)
-    # box plot: q1, q3, median, whiskers at 1.5*IQR
+SQLite does not have `PERCENTILE_CONT`, so quantile computation happens in the Worker from sorted value arrays:
+
+```typescript
+function quantile(sorted: number[], q: number): number {
+  const idx = q * (sorted.length - 1);
+  const lo = Math.floor(idx);
+  const hi = Math.min(lo + 1, sorted.length - 1);
+  return Math.round(sorted[lo] + (idx - lo) * (sorted[hi] - sorted[lo]));
+}
+
+function computeStats(values: number[]) {
+  const s = [...values].sort((a, b) => a - b);
+  const hist: Record<string, number> = {};
+  for (let i = 0; i < 10; i++) hist[`${i * 10}-${(i + 1) * 10}`] = 0;
+  for (const v of s) {
+    const bin = Math.min(Math.floor(v / 10), 9);
+    hist[`${bin * 10}-${(bin + 1) * 10}`]++;
+  }
+  return {
+    n: s.length,
+    quantiles: { q10: quantile(s, 0.1), q25: quantile(s, 0.25), q50: quantile(s, 0.5), q75: quantile(s, 0.75), q90: quantile(s, 0.9) },
+    histogram: hist,
+  };
+}
 ```
-
-SQLite does not have `PERCENTILE_CONT`, so quantile computation happens in the Worker from sorted value arrays.
 
 **Response 200:**
 
@@ -325,18 +360,8 @@ SQLite does not have `PERCENTILE_CONT`, so quantile computation happens in the W
 }
 ```
 
-Stats array is sorted by `q50` (median) descending.
+Stats array is sorted by `q50` descending.
 
-**Headers:** `Cache-Control: public, max-age=60` (results are not real-time critical; 1-minute staleness is acceptable).
+**Headers:** `Cache-Control: public, max-age=60`
 
 When `count` is 0, `stats` is an empty array.
-
-
-## Environment Variables and Secrets
-
-| Name                 | Type       | Where                   | Description                                                                    |
-|----------------------|------------|-------------------------|--------------------------------------------------------------------------------|
-| `TURNSTILE_SECRET`   | secret     | `pywrangler secret put` | Turnstile server-side verification key                                         |
-| `IP_SALT`            | secret     | `pywrangler secret put` | Salt for IP hashing                                                            |
-| `DB`                 | D1 binding | `wrangler.toml`         | D1 database binding                                                            |
-| `TURNSTILE_SITE_KEY` | var        | `wrangler.toml`         | Public Turnstile site key (also used in frontend as `VITE_TURNSTILE_SITE_KEY`) |

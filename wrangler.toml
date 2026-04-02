@@ -1,6 +1,5 @@
 name = "prob-survey-worker"
 main = "worker/index.ts"
-pages_build_output_dir = "dist"
 compatibility_date = "2024-09-23"
 
 # Public vars only. Secrets (TURNSTILE_SECRET, IP_SALT) go via:

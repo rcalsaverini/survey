@@ -93,7 +93,9 @@ function Slider({ value, onChange }) {
         {steps.map((step) => (
           <button
             key={step}
-            onClick={() => onChange(step)}
+            onClick={(e) => { e.preventDefault(); onChange(step); }}
+            onMouseDown={(e) => e.preventDefault()}
+            onTouchStart={(e) => e.preventDefault()}
             tabIndex={-1}
             style={{
               position: "absolute", left: `${step}%`,

@@ -94,6 +94,7 @@ function Slider({ value, onChange }) {
           <button
             key={step}
             onClick={() => onChange(step)}
+            tabIndex={-1}
             style={{
               position: "absolute", left: `${step}%`,
               top: 0, transform: "translateX(-50%)",

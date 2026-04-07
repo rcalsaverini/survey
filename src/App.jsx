@@ -36,6 +36,14 @@ function shuffle(arr) {
   return a;
 }
 
+function debounce(fn, delay) {
+  let timeout;
+  return function(...args) {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => fn(...args), delay);
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Design tokens
 // ---------------------------------------------------------------------------
@@ -61,41 +69,69 @@ const C = {
 // ---------------------------------------------------------------------------
 
 function Slider({ value, onChange }) {
-  if (value == null) {
-    return (
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <button
-          type="button"
-          onClick={() => onChange(50)}
-          style={{
-            flex: 1, height: 44, borderRadius: 6, cursor: "pointer",
-            border: `1px dashed ${C.trk}`, background: "transparent",
-            fontSize: 13, color: C.mut,
-          }}
-        >
-          toque para definir
-        </button>
-        <span style={{ minWidth: 40, textAlign: "right", fontWeight: 700, fontSize: 15, color: C.mut }}>
-          -
-        </span>
-      </div>
-    );
-  }
+  const steps = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
+  const labelSteps = [0, 25, 50, 75, 100];
+  const percent = value ?? 0;
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-      <input
-        type="range" min="0" max="100" step="1"
-        defaultValue={value}
-        onInput={e => onChange(Number(e.target.value))}
-        style={{ flex: 1, height: 44, accentColor: C.acc, cursor: "pointer" }}
-      />
-      <span style={{
-        minWidth: 40, textAlign: "right", fontWeight: 700, fontSize: 15,
-        color: C.acc, fontVariantNumeric: "tabular-nums",
-      }}>
-        {value}%
-      </span>
+    <div style={{ width: "100%", padding: "8px 0" }}>
+      {/* Track and ticks */}
+      <div style={{ position: "relative", height: 24, marginBottom: 20 }}>
+        {/* Background track */}
+        <div style={{
+          position: "absolute", top: 10, left: 0, right: 0, height: 4,
+          background: C.bdr, borderRadius: 2,
+        }} />
+
+        {/* Filled track */}
+        <div style={{
+          position: "absolute", top: 10, left: 0, height: 4,
+          width: `${percent}%`, background: C.acc, borderRadius: 2,
+        }} />
+
+        {/* Tick marks and clickable areas */}
+        {steps.map((step) => (
+          <button
+            key={step}
+            onClick={() => onChange(step)}
+            style={{
+              position: "absolute", left: `${step}%`,
+              top: 0, transform: "translateX(-50%)",
+              width: 20, height: 20,
+              background: "transparent", border: "none",
+              cursor: "pointer", padding: 0,
+              display: "flex", alignItems: "center", justifyContent: "center",
+            }}
+          >
+            {/* Tick mark */}
+            <div style={{
+              width: 2, height: value === step ? 12 : 6,
+              background: value === step ? C.acc : C.bdr,
+              borderRadius: 1,
+              transition: "all 0.1s",
+            }} />
+          </button>
+        ))}
+
+        {/* Labels below scale */}
+        {labelSteps.map((step) => (
+          <div
+            key={`label-${step}`}
+            style={{
+              position: "absolute", left: `${step}%`,
+              top: 20, transform: "translateX(-50%)",
+              fontSize: 11, color: C.mut, fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {step}%
+          </div>
+        ))}
+      </div>
+
+      {/* Value display */}
+      <div style={{ textAlign: "center", fontSize: 14, fontWeight: 700, color: C.acc, fontVariantNumeric: "tabular-nums" }}>
+        {value ?? "-"}%
+      </div>
     </div>
   );
 }
@@ -281,6 +317,14 @@ export default function App() {
     return () => {
       try { document.head.removeChild(script); } catch { /* already removed */ }
     };
+  }, []);
+
+  // Debounced slider onChange: only update state after drag stops
+  const debouncedSetAnswer = useRef(null);
+  useEffect(() => {
+    debouncedSetAnswer.current = debounce((exprId, value) => {
+      setAnswers(prev => ({ ...prev, [exprId]: value }));
+    }, 50);
   }, []);
 
   // -------------------------------------------------------------------------
@@ -505,7 +549,7 @@ export default function App() {
                     </div>
                     <Slider
                       value={answers[expr.expression_id] ?? null}
-                      onChange={v => setAnswers(prev => ({ ...prev, [expr.expression_id]: v }))}
+                      onChange={v => debouncedSetAnswer.current(expr.expression_id, v)}
                     />
                   </div>
                 ))}

@@ -21,6 +21,18 @@ const FIELDS = [
 ];
 const STATS = ["Nunca estudei", "Vi na escola/faculdade", "Uso no trabalho"];
 
+const DEMO_SPLIT_OPTIONS = [
+  { key: "age",               label: "Faixa etária",      values: AGES },
+  { key: "gender",            label: "Gênero",            values: GENDERS },
+  { key: "state",             label: "Estado",            values: ESTADOS },
+  { key: "native_speaker",    label: "Português nativo?", values: ["Sim", "Não"] },
+  { key: "education",         label: "Escolaridade",      values: EDUCATION },
+  { key: "field",             label: "Área",              values: FIELDS },
+  { key: "stats_familiarity", label: "Familiaridade",     values: STATS },
+];
+
+const GROUP_COLORS = ["#c2410c", "#0369a1", "#15803d", "#7c3aed", "#b45309", "#0e7490", "#be185d"];
+
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 
 // ---------------------------------------------------------------------------
@@ -250,6 +262,140 @@ function BarChart({ stats, myAnswers }) {
 }
 
 // ---------------------------------------------------------------------------
+// SplitBarChart
+// Whiskers grouped by demographic category. One row per category per expression.
+// ---------------------------------------------------------------------------
+
+function SplitBarChart({ stats, splitData, splitField }) {
+  if (!stats || stats.length === 0) return null;
+  if (!splitData || Object.keys(splitData).length === 0) return null;
+
+  const categories = Object.keys(splitData).sort();
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {stats.map((item, exprIdx) => (
+        <div key={item.expression_id}>
+          {/* Expression header */}
+          <div style={{
+            display: "flex", justifyContent: "space-between",
+            alignItems: "baseline", marginBottom: 10, gap: 6,
+          }}>
+            <span style={{ fontSize: 14, fontWeight: 600, color: C.ink }}>
+              {item.expression}
+            </span>
+            <span style={{ fontSize: 10, color: C.mut, flexShrink: 0 }}>n={item.n}</span>
+          </div>
+
+          {/* Per-category rows */}
+          {categories.map((cat, catIdx) => {
+            const catData = splitData[cat];
+            if (!catData || !catData.stats || !catData.stats[item.expression_id]) return null;
+
+            const q = catData.stats[item.expression_id].quantiles;
+            const color = GROUP_COLORS[catIdx % GROUP_COLORS.length];
+
+            return (
+              <div key={`${item.expression_id}-${cat}`} style={{
+                display: "flex", alignItems: "center", gap: 8, marginBottom: 6, fontSize: 12,
+              }}>
+                {/* Category label */}
+                <span style={{ width: 90, textAlign: "right", color: C.mut, fontVariantNumeric: "tabular-nums" }}>
+                  {cat}
+                </span>
+
+                {/* Whisker bar */}
+                <div style={{
+                  position: "relative", height: 16, background: C.bg,
+                  borderRadius: 3, border: `0.5px solid ${C.bdr}`, flex: 1,
+                }}>
+                  {/* Whisker line Q10-Q90 */}
+                  <div style={{
+                    position: "absolute", top: "50%", transform: "translateY(-50%)",
+                    left: `${q.q10}%`, width: `${Math.max(0, q.q90 - q.q10)}%`,
+                    height: 1.5, background: color, opacity: 0.5, borderRadius: 0.5,
+                  }} />
+
+                  {/* Box Q25-Q75 */}
+                  <div style={{
+                    position: "absolute", top: 1, bottom: 1,
+                    left: `${q.q25}%`, width: `${Math.max(0.5, q.q75 - q.q25)}%`,
+                    background: color, opacity: 0.3, border: `1px solid ${color}`, borderRadius: 2,
+                  }} />
+
+                  {/* Median Q50 */}
+                  <div style={{
+                    position: "absolute", top: 1, bottom: 1, left: `${q.q50}%`,
+                    width: 2, background: color, borderRadius: 1, transform: "translateX(-1px)",
+                  }} />
+                </div>
+
+                {/* Count */}
+                <span style={{ width: 40, textAlign: "right", color: C.mut, fontVariantNumeric: "tabular-nums" }}>
+                  n={catData.n}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DemoHistogram
+// Vertical bars showing respondent counts per category
+// ---------------------------------------------------------------------------
+
+function DemoHistogram({ splitData }) {
+  if (!splitData || Object.keys(splitData).length === 0) return null;
+
+  const categories = Object.keys(splitData).sort();
+  const counts = categories.map(cat => splitData[cat].n);
+  const maxCount = Math.max(...counts, 1); // Ensure at least 1 to avoid division by zero
+
+  return (
+    <div style={{ marginTop: 20 }}>
+      <h4 style={{ fontSize: 13, fontWeight: 600, color: C.ink, marginBottom: 12 }}>
+        Distribuição de respondentes
+      </h4>
+      <div style={{
+        display: "flex", alignItems: "flex-end", gap: 8, height: 140, padding: "8px 0",
+      }}>
+        {categories.map((cat, idx) => {
+          const count = counts[idx];
+          const barHeightPercent = (count / maxCount) * 100;
+          const barHeightPx = Math.max(8, (barHeightPercent / 100) * 120); // Min 8px bar, scale to 120px max
+
+          return (
+            <div key={cat} style={{ display: "flex", flexDirection: "column", alignItems: "center", flex: 1, gap: 3 }}>
+              {/* Count label above bar */}
+              <span style={{ fontSize: 11, color: C.ink, fontVariantNumeric: "tabular-nums", height: 14, fontWeight: 500 }}>
+                {count}
+              </span>
+
+              {/* Bar */}
+              <div style={{
+                width: "100%", height: `${barHeightPx}px`, background: C.acc, borderRadius: 3, opacity: 0.8,
+              }} />
+
+              {/* Category label below bar */}
+              <span style={{
+                fontSize: 10, color: C.mut, textAlign: "center", wordBreak: "break-word",
+                maxWidth: "100%", fontVariantNumeric: "tabular-nums", lineHeight: 1.2,
+              }}>
+                {cat.length > 10 ? cat.substring(0, 10) + "…" : cat}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
 
@@ -281,6 +427,11 @@ export default function App() {
   const [showMyAnswers, setShowMyAnswers] = useState(true);
   const [totalCount, setTotalCount] = useState(null);
   const [alreadyAnswered, setAlreadyAnswered] = useState(false);
+
+  // Demographic split state
+  const [splitBy, setSplitBy] = useState(null);  // null = no split, or field key
+  const [splitData, setSplitData] = useState({}); // { categoryValue: { n, stats: { expr_id: { quantiles } } } }
+  const [loadingSplit, setLoadingSplit] = useState(false);
 
   // Turnstile
   const turnstileContainerRef = useRef(null);
@@ -336,6 +487,11 @@ export default function App() {
     };
   }, []);
 
+  // Load split data when splitBy changes
+  useEffect(() => {
+    loadSplitData(splitBy);
+  }, [splitBy]);
+
   // Debounced slider onChange: only update state after drag stops
   const debouncedSetAnswer = useRef(null);
   useEffect(() => {
@@ -366,6 +522,49 @@ export default function App() {
       // Results unavailable; leave state as-is
     } finally {
       setLoadingResults(false);
+    }
+  };
+
+  const loadSplitData = async (field) => {
+    if (!field) {
+      setSplitData({});
+      return;
+    }
+
+    setLoadingSplit(true);
+    const fieldConfig = DEMO_SPLIT_OPTIONS.find(d => d.key === field);
+    if (!fieldConfig) {
+      setLoadingSplit(false);
+      return;
+    }
+
+    try {
+      const promises = fieldConfig.values.map(value =>
+        fetch(`/api/results/?${field}=${encodeURIComponent(value)}`)
+          .then(r => r.json())
+          .then(data => ({ value, data }))
+          .catch(() => ({ value, data: null }))
+      );
+
+      const results = await Promise.all(promises);
+      const organized = {};
+
+      results.forEach(({ value, data }) => {
+        if (data && data.stats && data.stats.length > 0) {
+          const statsById = {};
+          const categoryCount = data.stats[0].n; // All expressions should have same n for this category
+          data.stats.forEach(s => {
+            statsById[s.expression_id] = { quantiles: s.quantiles };
+          });
+          organized[value] = { n: categoryCount, stats: statsById };
+        }
+      });
+
+      setSplitData(organized);
+    } catch {
+      setSplitData({});
+    } finally {
+      setLoadingSplit(false);
     }
   };
 
@@ -713,12 +912,50 @@ export default function App() {
           </Card>
 
           {!loadingResults && results && results.count > 0 && (
-            <Card style={{ padding: "16px 14px" }}>
-              <p style={{ fontSize: 11, color: C.mut, marginBottom: 12, lineHeight: 1.4, padding: "0 4px" }}>
-                Caixa = Q1-Q3 · Traço = mediana · Bigodes = Q10-Q90
-              </p>
-              <BarChart stats={results.stats} myAnswers={null} />
-            </Card>
+            <>
+              {/* Split by dropdown */}
+              <Card style={{ padding: 16 }}>
+                <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: C.ink, marginBottom: 8 }}>
+                  Dividir por demografia:
+                </label>
+                <select
+                  value={splitBy || ""}
+                  onChange={e => setSplitBy(e.target.value || null)}
+                  style={{
+                    width: "100%", padding: "9px 12px", borderRadius: 8,
+                    border: `1px solid ${C.bdr}`, fontSize: 14, minHeight: 44,
+                    background: C.bg, color: C.ink, appearance: "auto",
+                  }}
+                >
+                  <option value="">Sem filtro</option>
+                  {DEMO_SPLIT_OPTIONS.map(d => (
+                    <option key={d.key} value={d.key}>{d.label}</option>
+                  ))}
+                </select>
+              </Card>
+
+              {/* Chart section */}
+              <Card style={{ padding: "16px 14px" }}>
+                <p style={{ fontSize: 11, color: C.mut, marginBottom: 12, lineHeight: 1.4, padding: "0 4px" }}>
+                  Caixa = Q1-Q3 · Traço = mediana · Bigodes = Q10-Q90
+                </p>
+
+                {splitBy && loadingSplit ? (
+                  <p style={{ fontSize: 14, color: C.mut, padding: "16px 0" }}>
+                    Carregando dados...
+                  </p>
+                ) : splitBy && Object.keys(splitData).length > 0 ? (
+                  <>
+                    <SplitBarChart stats={results.stats} splitData={splitData} splitField={splitBy} />
+                    <DemoHistogram splitData={splitData} />
+                  </>
+                ) : !splitBy ? (
+                  <BarChart stats={results.stats} myAnswers={null} />
+                ) : (
+                  <p style={{ fontSize: 14, color: C.mut }}>Sem dados para este filtro.</p>
+                )}
+              </Card>
+            </>
           )}
 
           {!loadingResults && results && results.count === 0 && (

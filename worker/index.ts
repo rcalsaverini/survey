@@ -115,6 +115,15 @@ function computeStats(values: number[]) {
     const bin = Math.min(Math.floor(v / 10), 9);
     hist[`${bin * 10}-${(bin + 1) * 10}`]++;
   }
+
+  // Tukey outliers: values < Q1 - 1.5*IQR or > Q3 + 1.5*IQR
+  const q1 = quantile(s, 0.25);
+  const q3 = quantile(s, 0.75);
+  const iqr = q3 - q1;
+  const lowerBound = q1 - 1.5 * iqr;
+  const upperBound = q3 + 1.5 * iqr;
+  const outliers = s.filter(v => v < lowerBound || v > upperBound);
+
   return {
     n: s.length,
     quantiles: {
@@ -125,6 +134,7 @@ function computeStats(values: number[]) {
       q90: quantile(s, 0.9),
     },
     histogram: hist,
+    outliers,
   };
 }
 

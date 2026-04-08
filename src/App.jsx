@@ -227,6 +227,20 @@ function BarChart({ stats, myAnswers }) {
                   borderTop: `7px solid ${C.acc}`,
                 }} />
               )}
+
+              {/* Outlier dots */}
+              {item.outliers?.map((outlier, idx) => (
+                <div
+                  key={`outlier-${idx}`}
+                  style={{
+                    position: "absolute", left: `${outlier}%`, top: "50%",
+                    transform: "translate(-50%, -50%)",
+                    width: 4, height: 4,
+                    background: C.acc, borderRadius: "50%", opacity: 0.6,
+                  }}
+                  title={`${outlier}%`}
+                />
+              ))}
             </div>
           </div>
         );

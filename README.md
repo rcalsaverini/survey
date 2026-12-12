@@ -1,8 +1,14 @@
 # Pesquisa de Probabilidade
 
+**Maturidade: Experimental (desenvolvimento pausado).** Protótipo funcional de coleta e visualização; a aplicação não constitui, por si só, um estudo representativo da população brasileira.
+
 ## Overview
 
 Projeto de pesquisa para estimar como falantes de português brasileiro interpretam expressões coloquiais de incerteza (por ex. "é batata", "vai saber", "nem a pau") como probabilidades numéricas (0-100%). Inspirado em probabilitysurvey.com (Mauboussin et al.) e Mosteller & Youtz (1990).
+
+## Interpretação e privacidade
+
+O objetivo é estimar distribuições de respostas para expressões linguísticas, não atribuir uma probabilidade universal a cada expressão. Amostragem voluntária, contexto, composição demográfica e desenho do questionário podem influenciar as estimativas. O código de coleta e implantação não deve incluir respostas individuais, credenciais ou bases de produção; configure seus próprios recursos e segredos conforme as instruções abaixo.
 
 ## Documentação
 

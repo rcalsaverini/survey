@@ -113,3 +113,7 @@ npm run build && wrangler pages deploy dist/
 - `CLAUDE.md` é o ponto de entrada para entendimento rápido de onde cada tema está documentado.
 - A documentação mais técnica e detalhada está em `docs/`.
 - O arquivo `schema.sql` é o schema operativo para D1 e deve ser executado antes da primeira deploy.
+
+## Licença
+
+O código-fonte original e a documentação técnica são licenciados sob a [Apache License 2.0](LICENSE). A licença não abrange dados de participantes, respostas individuais, credenciais, marcas ou serviços de terceiros.
